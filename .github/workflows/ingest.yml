@@ -1,0 +1,20 @@
+# 放在 .github/workflows/ingest.yml；ingest_pricewatch.py 放在 repo 根目錄
+# Secret DATABASE_URL：使用 Supabase 的 Session pooler 連線字串（GitHub 不支援 IPv6 直連）
+name: ingest-pricewatch
+on:
+  schedule:
+    - cron: "17 3 * * *"   # 香港時間上午 11:17
+  workflow_dispatch:
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "psycopg[binary]==3.2.3"
+      - run: python ingest_pricewatch.py
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
