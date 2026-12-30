@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-HK">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>單位價格計算器：邊款包裝較划算？</title>
+<meta name="description" content="比較兩款包裝的每100克、每100毫升或每件價格，支援買二送一、第二件半價等超市優惠。">
+<style>
+:root{color-scheme:light dark;--bg:#eef1ee;--card:#fff;--ink:#14231c;--mute:#566a60;--line:#c5cec8;--tag:#ffd83d;--tagink:#1d1a00}
+@media (prefers-color-scheme:dark){:root{--bg:#101a15;--card:#19261f;--ink:#eaf1ec;--mute:#a0b3a8;--line:#35473d}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,"PingFang HK","Noto Sans HK",sans-serif}
+main{max-width:46rem;margin:auto;padding:2rem 1rem}
+h1{font-size:1.75rem;margin:0 0 .25rem}
+p{margin:.25rem 0;color:var(--mute)}
+.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(17rem,1fr));gap:1rem;margin:1.5rem 0}
+fieldset{margin:0;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:1rem}
+legend{float:left;width:100%;font-weight:700;padding:0}
+label{display:block;clear:both;margin-top:.6rem;font-size:.9rem;color:var(--mute)}
+input,select{width:100%;min-width:0;font:inherit;padding:.5rem;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:4px}
+.row{display:flex;gap:.5rem}.row>*{flex:1}
+[hidden]{display:none!important}
+.unit{margin-top:1rem;border-top:3px dashed var(--line);padding:.75rem;font-variant-numeric:tabular-nums}
+.unit strong{display:block;font-size:2.4rem;line-height:1.2}
+.best .unit{background:var(--tag);color:var(--tagink);border-top-color:var(--tagink)}
+.unit small{display:block}
+#result{font-size:1.25rem;font-weight:700;min-height:2em}
+</style>
+</head>
+<body>
+<main>
+<h1>邊款包裝較划算？</h1>
+<p>輸入價格和份量，即時比較單位價格。優惠價按買足優惠所需件數計算。</p>
+<div class="pair" id="pair"></div>
+<div id="result" role="status"></div>
+<p>結果只比較價格，未計算品質、食用期限或用不完的浪費。輸入的資料不會上傳。</p>
+</main>
+<template id="tpl">
+<fieldset>
+<legend></legend>
+<label>一件（或一包裝）價格 HK$<input name="price" type="number" inputmode="decimal" min="0" step="any"></label>
+<div class="row">
+<label>每件份量<input name="qty" type="number" inputmode="decimal" min="0" step="any"></label>
+<label>單位<select name="unit"><option value="g">克 g</option><option value="kg">公斤 kg</option><option value="ml">毫升 ml</option><option value="L">公升 L</option><option value="pc">個／包／卷</option></select></label>
+</div>
+<label>優惠<select name="offer"><option value="none">沒有優惠</option><option value="free">買 X 送 Y</option><option value="bundle">X 件共 $Y</option><option value="second">第二件折扣</option></select></label>
+<div class="row">
+<label class="x" hidden><span></span><input name="x" type="number" inputmode="numeric" min="1" step="1"></label>
+<label class="y" hidden><span></span><input name="y" type="number" inputmode="decimal" min="0" step="any"></label>
+</div>
+<div class="unit"></div>
+</fieldset>
+</template>
+<script>
+const UNITS={g:['重量',1],kg:['重量',1000],ml:['容量',1],L:['容量',1000],pc:['件數',1]};
+const LABELS={free:['買幾件','送幾件'],bundle:['幾件','合共 HK$'],second:[null,'第二件付原價的 %（半價填 50）']};
+
+function calc({price,qty,unit,offer,x,y}){
+  const p=+price,q=+qty,a=+x,b=+y;
+  if(!(p>0&&q>0))return null;
+  let paid=p,n=1;
+  if(offer==='free'){if(!(Number.isInteger(a)&&a>0&&Number.isInteger(b)&&b>0))return null;paid=p*a;n=a+b}
+  if(offer==='bundle'){if(!(Number.isInteger(a)&&a>0&&b>0))return null;paid=b;n=a}
+  if(offer==='second'){if(y===''||!(b>=0&&b<=100))return null;paid=p+p*b/100;n=2}
+  const [kind,factor]=UNITS[unit];
+  const base=kind==='件數'?1:100;
+  return{kind,paid,n,value:paid/(n*q*factor)*base,
+    per:kind==='重量'?'每100克':kind==='容量'?'每100毫升':'每件'};
+}
+
+const money=v=>'$'+v.toLocaleString('en-HK',{minimumFractionDigits:2,maximumFractionDigits:v<1?3:2});
+
+if(typeof document!=='undefined'){
+  const pair=document.getElementById('pair'),tpl=document.getElementById('tpl');
+  const boxes=['商品 A','商品 B'].map(name=>{
+    const f=tpl.content.cloneNode(true).querySelector('fieldset');
+    f.querySelector('legend').textContent=name;pair.append(f);return f;
+  });
+  const update=()=>{
+    const r=boxes.map(f=>{
+      const d={};f.querySelectorAll('[name]').forEach(e=>d[e.name]=e.value);
+      ['x','y'].forEach((k,i)=>{
+        const l=f.querySelector('.'+k),text=(LABELS[d.offer]||[])[i];
+        l.hidden=!text;l.querySelector('span').textContent=text||'';
+      });
+      const c=calc(d);
+      f.classList.remove('best');
+      f.querySelector('.unit').innerHTML=c?`${c.per}<strong>${money(c.value)}</strong><small>買 ${c.n} 件，共付 ${money(c.paid)}</small>`:'<small>填妥資料後顯示單位價格</small>';
+      return c;
+    });
+    const out=document.getElementById('result'),[a,b]=r;
+    if(!a||!b)out.textContent='';
+    else if(a.kind!==b.kind)out.textContent='兩款的單位類型不同（重量、容量、件數），無法比較。';
+    else if(Math.abs(a.value-b.value)<1e-9)out.textContent='兩款單位價格相同。';
+    else{
+      const i=a.value<b.value?0:1,hi=Math.max(a.value,b.value),lo=Math.min(a.value,b.value);
+      boxes[i].classList.add('best');
+      out.textContent=`商品 ${'AB'[i]} 較划算，${a.per}便宜約 ${((hi-lo)/hi*100).toFixed(1)}%。`;
+    }
+  };
+  pair.addEventListener('input',update);update();
+}
+</script>
+</body>
+</html>
