@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-HK">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>香港超市價格查詢</title>
+<style>
+:root{color-scheme:light dark;--bg:#eef1ee;--card:#fff;--ink:#14231c;--mute:#566a60;--line:#c5cec8;--tag:#ffd83d}
+@media (prefers-color-scheme:dark){:root{--bg:#101a15;--card:#19261f;--ink:#eaf1ec;--mute:#a0b3a8;--line:#35473d}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,"PingFang HK","Noto Sans HK",sans-serif}
+main{max-width:46rem;margin:auto;padding:2rem 1rem}
+h1{font-size:1.75rem;margin:0}
+p,small{color:var(--mute)}
+form{display:flex;gap:.5rem}
+input,button{font:inherit;padding:.6rem;border-radius:4px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+input{flex:1;min-width:0}
+button{background:var(--tag);color:#1d1a00;font-weight:700}
+article{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:.75rem 1rem;margin-top:.75rem}
+h2{font-size:1rem;margin:0 0 .25rem}
+.row{display:flex;justify-content:space-between;gap:1rem;border-top:1px dashed var(--line);padding:.35rem 0;font-variant-numeric:tabular-nums}
+.row small{display:block}
+a{color:inherit}
+</style>
+</head>
+<body>
+<main>
+<h1>香港超市價格查詢</h1>
+<p><a href="/hk/calculators/unit-price/">單位價格計算器</a></p>
+<form id="f"><input id="q" type="search" placeholder="例如：維他奶、米 5公斤" aria-label="商品名稱" required><button>搜尋</button></form>
+<p id="status" role="status"></p>
+<div id="list"></div>
+<p><small>資料來源：消費者委員會「網上價格一覽通」（經 DATA.GOV.HK 發布）。每日更新，並非即時價格；店舖實際售價及優惠條款以商戶公布為準。</small></p>
+</main>
+<script>
+// 填入你的 Supabase 資料。只可用 publishable key，切勿放 secret key。
+const SUPABASE_URL = 'https://rquberqhlahwyomkyreo.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_91VHsW-fneT58Rcgu1lhjQ_3-3cCeEd';
+
+const $ = id => document.getElementById(id);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
+const day = t => new Date(t).toLocaleDateString('zh-HK', { timeZone: 'Asia/Hong_Kong' });
+
+async function get(params) {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/current_values?${new URLSearchParams(params)}`,
+    { headers: { apikey: SUPABASE_KEY } });
+  if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+  return res.json();
+}
+
+let latest;
+let run = 0;
+$('f').addEventListener('submit', async e => {
+  e.preventDefault();
+  const words = $('q').value.replace(/[%*_\\]/g, ' ').trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return;
+  const mine = ++run;
+  $('status').textContent = '搜尋中…';
+  $('list').replaceChildren();
+  try {
+    latest ??= (await get({ select: 'last_seen_at', country_code: 'eq.HK', category: 'eq.shopping', order: 'last_seen_at.desc', limit: 1 }))[0]?.last_seen_at;
+    if (!latest) { $('status').textContent = '暫時未有資料。'; return; }
+    const rows = await get([
+      ['select', 'name,provider,value,offer_text'],
+      ['country_code', 'eq.HK'], ['category', 'eq.shopping'],
+      // 只顯示最近一次抓取仍在來源出現的商品
+      ['last_seen_at', `gte.${new Date(Date.parse(latest) - 3600e3).toISOString()}`],
+      ...words.map(w => ['name', `ilike.*${w}*`]),
+      ['order', 'name.asc,value.asc'], ['limit', 300]
+    ]);
+    if (mine !== run) return;
+    const groups = new Map();
+    for (const r of rows) (groups.get(r.name) ?? groups.set(r.name, []).get(r.name)).push(r);
+    for (const [name, shops] of groups) {
+      const card = el('article');
+      card.append(el('h2', name));
+      for (const s of shops) {
+        const row = el('div', '', 'row'), left = el('span', s.provider);
+        if (s.offer_text) left.append(el('small', s.offer_text));
+        row.append(left, el('strong', '$' + Number(s.value).toFixed(2)));
+        card.append(row);
+      }
+      $('list').append(card);
+    }
+    $('status').textContent = rows.length
+      ? `找到 ${groups.size} 款商品。資料更新日期：${day(latest)}${rows.length === 300 ? '。結果太多，請加入更多關鍵字' : ''}`
+      : '找不到相關商品，試試較短的關鍵字。';
+  } catch (err) {
+    console.error(err);
+    if (mine === run) $('status').textContent = '讀取失敗：' + err.message.slice(0, 150);
+  }
+});
+</script>
+</body>
+</html>
