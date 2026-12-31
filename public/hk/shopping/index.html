@@ -49,9 +49,10 @@ async function get(params) {
 
 let latest;
 let run = 0;
+const SYN = { '廁紙': ['廁紙', '衛生紙', '卷紙'], '洗潔精': ['洗潔精', '洗潔液'] };
 $('f').addEventListener('submit', async e => {
   e.preventDefault();
-  const words = $('q').value.replace(/[%*_\\]/g, ' ').trim().split(/\s+/).filter(Boolean);
+  const words = $('q').value.replace(/[%*_\\,()"]/g, ' ').trim().split(/\s+/).filter(Boolean);
   if (!words.length) return;
   const mine = ++run;
   $('status').textContent = '搜尋中…';
