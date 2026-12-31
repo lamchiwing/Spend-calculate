@@ -20,6 +20,10 @@ h2{font-size:1rem;margin:0 0 .25rem}
 .row{display:flex;justify-content:space-between;gap:1rem;border-top:1px dashed var(--line);padding:.35rem 0;font-variant-numeric:tabular-nums}
 .row small{display:block}
 a{color:inherit}
+.row strong{text-align:right}
+article button{margin-top:.5rem}
+#cart input{width:4rem;flex:none;padding:.25rem}
+#cart button,article button{padding:.3rem .7rem}
 </style>
 </head>
 <body>
@@ -27,7 +31,9 @@ a{color:inherit}
 <h1>香港超市價格查詢</h1>
 <p><a href="/hk/calculators/unit-price/">單位價格計算器</a></p>
 <form id="f"><input id="q" type="search" placeholder="例如：維他奶、米 5公斤" aria-label="商品名稱" required><button>搜尋</button></form>
+<p><a href="#cart">我的清單（<span id="count">0</span>）</a></p>
 <p id="status" role="status"></p>
+<section id="cart"></section>
 <div id="list"></div>
 <p><small>資料來源：消費者委員會「網上價格一覽通」（經 DATA.GOV.HK 發布）。每日更新，並非即時價格；店舖實際售價及優惠條款以商戶公布為準。</small></p>
 </main>
@@ -47,9 +53,111 @@ async function get(params) {
   return res.json();
 }
 
-let latest;
-let run = 0;
+const SHOPS = {
+  '惠康': 'https://www.wellcome.com.hk/', '百佳': 'https://www.pns.hk/',
+  'Market Place': 'https://www.marketplacehk.com/', '屈臣氏': 'https://www.watsons.com.hk/',
+  '萬寧': 'https://www.mannings.com.hk/', 'AEON': 'https://www.aeoncity.com.hk/', '莎莎': 'https://www.sasa.com.hk/'
+};
 const SYN = { '廁紙': ['廁紙', '衛生紙', '卷紙'], '洗潔精': ['洗潔精', '洗潔液'] };
+const NUM = { 一: 1, 兩: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6 };
+const num = v => NUM[v] ?? Number(v);
+
+// 只計算格式清楚、沒有附加條件的優惠；看不懂的只顯示原文
+function deals(text, price) {
+  const out = [];
+  for (const raw of (text || '').split(' / ')) {
+    const t = raw.replace(/\s/g, ''), N = '([0-9一二兩三四五六]+)';
+    let m, n, total;
+    if ((m = t.match(new RegExp(`^(?:買)?${N}(?:件|包|支|盒|罐)\\$([0-9.]+)$`)))) { n = num(m[1]); total = +m[2]; }
+    else if ((m = t.match(new RegExp(`^買${N}送${N}$`)))) { n = num(m[1]) + num(m[2]); total = price * num(m[1]); }
+    else if (/^(?:買)?第[2二兩]件半價$/.test(t)) { n = 2; total = price * 1.5; }
+    else if ((m = t.match(/^(?:買)?第[2二兩]件\$([0-9.]+)$/))) { n = 2; total = price + +m[1]; }
+    else if ((m = t.match(new RegExp(`^(?:買)?${N}件([0-9]{1,2})折$`)))) { n = num(m[1]); total = price * n * (+m[2]) / (m[2].length === 1 ? 10 : 100); }
+    if (n > 1 && total > 0 && total < price * n) out.push({ n, total });
+  }
+  return out;
+}
+// 買 qty 件的最低應付金額（單一優惠可重複使用，餘數按原價）
+function cost(qty, price, text) {
+  return Math.min(price * qty, ...deals(text, price).map(d => Math.floor(qty / d.n) * d.total + (qty % d.n) * price));
+}
+const money = v => '$' + v.toFixed(2);
+
+function priceCell(s) {
+  const price = Number(s.value), cell = el('strong', money(price));
+  const best = deals(s.offer_text, price).sort((a, b) => a.total / a.n - b.total / b.n)[0];
+  if (best) cell.append(el('small', `優惠後每件 ${money(best.total / best.n)}（買${best.n}件）`));
+  return cell;
+}
+function shopRow(label, right, note) {
+  const row = el('div', '', 'row'), left = el('span', label);
+  if (note) left.append(el('small', note));
+  row.append(left, right);
+  return row;
+}
+
+let latest;
+async function fresh(extra) {
+  latest ??= (await get({ select: 'last_seen_at', country_code: 'eq.HK', category: 'eq.shopping', order: 'last_seen_at.desc', limit: 1 }))[0]?.last_seen_at;
+  if (!latest) return [];
+  return get([['select', 'name,provider,value,offer_text'], ['country_code', 'eq.HK'], ['category', 'eq.shopping'],
+    ['last_seen_at', `gte.${new Date(Date.parse(latest) - 3600e3).toISOString()}`], ...extra]);
+}
+
+let cart = {};
+try { cart = JSON.parse(localStorage.getItem('cart')) || {}; } catch {}
+let drawn = 0;
+async function drawCart() {
+  const mine = ++drawn, box = $('cart'), names = Object.keys(cart);
+  try { localStorage.setItem('cart', JSON.stringify(cart)); } catch {}
+  $('count').textContent = names.length;
+  if (!names.length) { box.replaceChildren(); return; }
+  try {
+    const found = await Promise.all(names.map(n => fresh([['name', `eq.${n}`]])));
+    if (mine !== drawn) return;
+    const list = el('article'); list.append(el('h2', '我的清單'));
+    const split = new Map(), single = new Map(), missing = [];
+    let sum = 0;
+    names.forEach((name, i) => {
+      const qty = cart[name], input = el('input'), del = el('button', '移除');
+      input.type = 'number'; input.min = 1; input.max = 99; input.value = qty;
+      input.setAttribute('aria-label', name + ' 數量');
+      input.onchange = () => { cart[name] = Math.min(99, Math.max(1, Math.round(+input.value) || 1)); drawCart(); };
+      del.onclick = () => { delete cart[name]; drawCart(); };
+      const ctl = el('span'); ctl.append(input, del);
+      list.append(shopRow(name, ctl));
+      const options = found[i].map(s => ({ ...s, pay: cost(qty, Number(s.value), s.offer_text) })).sort((a, b) => a.pay - b.pay);
+      if (!options.length) { missing.push(name); return; }
+      const b = options[0];
+      sum += b.pay;
+      (split.get(b.provider) ?? split.set(b.provider, []).get(b.provider)).push({ name, qty, ...b });
+      for (const o of options) {
+        const t = single.get(o.provider) ?? { pay: 0, items: 0 };
+        t.pay += o.pay; t.items++; single.set(o.provider, t);
+      }
+    });
+    const total = el('article'); total.append(el('h2', `分店購買最便宜：${money(sum)}`));
+    for (const [shop, items] of split) {
+      const head = el('h2'), a = el('a', `前往${shop}網站 ↗`);
+      a.href = SHOPS[shop] || 'https://www.google.com/search?q=' + encodeURIComponent(shop + ' 網店');
+      a.target = '_blank'; a.rel = 'noopener';
+      head.append(`${shop}　`, a);
+      total.append(head);
+      for (const it of items) total.append(shopRow(`${it.name} × ${it.qty}`, el('strong', money(it.pay)), it.offer_text));
+    }
+    const count = names.length - missing.length;
+    const all = [...single].filter(([, t]) => t.items === count).sort((a, b) => a[1].pay - b[1].pay)[0];
+    total.append(el('p', all ? `只去一間：${all[0]} 合共 ${money(all[1].pay)}，比分店多 ${money(all[1].pay - sum)}。` : '沒有一間超市齊集清單上所有商品。'));
+    if (missing.length) total.append(el('p', '暫無價格，未計算：' + missing.join('、')));
+    total.append(el('p', `按 ${day(latest)} 資料估算，未計運費。會員、指定付款等條件及混合優惠未必反映，以結帳價為準。`));
+    box.replaceChildren(list, total);
+  } catch (err) {
+    console.error(err);
+    box.replaceChildren(el('p', '清單讀取失敗，請重新整理。'));
+  }
+}
+
+let run = 0;
 $('f').addEventListener('submit', async e => {
   e.preventDefault();
   const words = $('q').value.replace(/[%*_\\,()"]/g, ' ').trim().split(/\s+/).filter(Boolean);
@@ -58,28 +166,19 @@ $('f').addEventListener('submit', async e => {
   $('status').textContent = '搜尋中…';
   $('list').replaceChildren();
   try {
-    latest ??= (await get({ select: 'last_seen_at', country_code: 'eq.HK', category: 'eq.shopping', order: 'last_seen_at.desc', limit: 1 }))[0]?.last_seen_at;
-    if (!latest) { $('status').textContent = '暫時未有資料。'; return; }
-    const rows = await get([
-      ['select', 'name,provider,value,offer_text'],
-      ['country_code', 'eq.HK'], ['category', 'eq.shopping'],
-      // 只顯示最近一次抓取仍在來源出現的商品
-      ['last_seen_at', `gte.${new Date(Date.parse(latest) - 3600e3).toISOString()}`],
-      ...words.map(w => ['name', `ilike.*${w}*`]),
-      ['order', 'name.asc,value.asc'], ['limit', 300]
-    ]);
+    const rows = await fresh([
+      ...words.map(w => ['or', `(${(SYN[w] ?? [w]).map(x => `name.ilike.*${x}*`).join(',')})`]),
+      ['order', 'name.asc,value.asc'], ['limit', 300]]);
     if (mine !== run) return;
     const groups = new Map();
     for (const r of rows) (groups.get(r.name) ?? groups.set(r.name, []).get(r.name)).push(r);
     for (const [name, shops] of groups) {
-      const card = el('article');
+      const card = el('article'), add = el('button', '加入清單');
       card.append(el('h2', name));
-      for (const s of shops) {
-        const row = el('div', '', 'row'), left = el('span', s.provider);
-        if (s.offer_text) left.append(el('small', s.offer_text));
-        row.append(left, el('strong', '$' + Number(s.value).toFixed(2)));
-        card.append(row);
-      }
+      for (const s of shops) card.append(shopRow(s.provider, priceCell(s), s.offer_text));
+      add.type = 'button';
+      add.onclick = () => { cart[name] ??= 1; add.textContent = '已加入'; drawCart(); };
+      card.append(add);
       $('list').append(card);
     }
     $('status').textContent = rows.length
@@ -90,6 +189,7 @@ $('f').addEventListener('submit', async e => {
     if (mine === run) $('status').textContent = '讀取失敗：' + err.message.slice(0, 150);
   }
 });
+drawCart();
 </script>
 </body>
 </html>
