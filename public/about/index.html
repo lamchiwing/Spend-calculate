@@ -22,17 +22,20 @@ footer{color:var(--mute);border-top:1px solid var(--line);margin-top:2rem;paddin
 <h1>關於本站</h1>
 <p>本站由一人營運，協助消費者比較價格。本站並非政府、消費者委員會、金管局或任何商戶的官方網站。</p>
 <h2 id="sources">資料來源</h2>
-<p>超市價格及優惠來自消費者委員會「網上價格一覽通」，經 <a href="https://data.gov.hk/en-data/dataset/cc-pricewatch-pricewatch">DATA.GOV.HK</a> 發布。本站每日自動抓取一次，資料未經逐項人手核對，亦非即時價格。升跌幅度異常的價格會先經檢查才更新。實際售價及優惠條款以商戶公布為準。</p>
+<p>超市價格及優惠來自消費者委員會「網上價格一覽通」，經 <a href="https://data.gov.hk/en-data/dataset/cc-pricewatch-pricewatch">DATA.GOV.HK</a> 發布。資料的知識產權屬相關機構所有，謹向香港特別行政區政府、消費者委員會及 DATA.GOV.HK 致謝。本站每日自動抓取一次，資料未經逐項人手核對，亦非即時價格。升跌幅度異常的價格會先經檢查才更新。實際售價及優惠條款以商戶公布為準。</p>
 <h2 id="privacy">私隱</h2>
 <ul>
 <li>本站不設會員登記，本站程式亦沒有設置追蹤 cookie 或分析工具。</li>
 <li>單位價格計算器在你的瀏覽器內運算，輸入的資料不會上傳。</li>
 <li>使用價格查詢時，搜尋字詞會傳送至本站的資料庫服務 Supabase。</li>
+<li>購物清單儲存在你的瀏覽器；查價時商品名稱會傳送至資料庫。分享連結會包含清單內容。</li>
 <li>網站託管商 Cloudflare 及 Supabase 可能按其政策記錄 IP 位址等技術資料。</li>
 </ul>
 <h2 id="contact">更正及聯絡</h2>
-<p>發現資料有錯，請電郵 <a href="mailto:YOUR-EMAIL">聯絡電郵</a>，並註明商品名稱和超市。</p>
-<footer>最後更新：2026年12月31日</footer>
+<p>發現資料有錯，請電郵 <a id="mail">（聯絡電郵）</a>，並註明商品名稱和超市。</p>
+<footer>最後更新：2027年1月2日</footer>
 </main>
+<script src="/config.js"></script>
+<script>const m = document.getElementById("mail"); m.textContent = APP.EMAIL; m.href = "mailto:" + APP.EMAIL;</script>
 </body>
 </html>
