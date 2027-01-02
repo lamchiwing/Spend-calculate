@@ -2,5 +2,5 @@
 window.APP = {
   SUPABASE_URL: 'https://rquberqhlahwyomkyreo.supabase.co"
   SUPABASE_KEY: 'sb_publishable_91VHsW-fneT58Rcgu1lhjQ_3-3cCeEd',
-  EMAIL: 'YOUR-EMAIL'
+  EMAIL: 'alison@leactgroup.com'
 };
